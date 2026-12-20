@@ -1,0 +1,27 @@
+{
+  "name": "containerpulse",
+  "version": "1.0.0",
+  "description": "A lightweight DevOps monitoring dashboard packaged\r and deployed inside a single Docker container.",
+  "main": "server.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.js",
+    "lint": "eslint ."
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dhanyashreekannan27-rgb/ContainerPulse.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/dhanyashreekannan27-rgb/ContainerPulse/issues"
+  },
+  "homepage": "https://github.com/dhanyashreekannan27-rgb/ContainerPulse#readme",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0"
+  }
+}
