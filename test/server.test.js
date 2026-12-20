@@ -40,7 +40,7 @@ test("ContainerPulse server works correctly", async (t) => {
   const data = await health.json();
 
   assert.equal(health.status, 200);
-  assert.equal(data.status, "unhealthy");
+  assert.equal(data.status, "healthy");
   assert.equal(data.app, "TestContainerPulse");
   assert.equal(data.environment, "Test");
 
