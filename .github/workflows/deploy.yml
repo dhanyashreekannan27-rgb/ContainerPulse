@@ -1,3 +1,4 @@
+
 name: ContainerPulse Deployment
 
 on:
@@ -14,9 +15,10 @@ jobs:
   build:
     name: Build and Publish Docker Image
     runs-on: ubuntu-latest
+
     outputs:
-      image: ${{ steps.meta.outputs.tags }}
       digest: ${{ steps.build.outputs.digest }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,7 +33,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image once
+      - name: Build and push Docker image once
         id: build
         uses: docker/build-push-action@v6
         with:
@@ -43,23 +45,43 @@ jobs:
     name: Deploy on Windows Laptop
     needs: build
     runs-on: [self-hosted, Windows, X64]
+
     steps:
+      - name: Log in to GitHub Container Registry
+        shell: powershell
+        env:
+          GH_USER: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $docker = Get-Command docker.exe
+          $process = New-Object System.Diagnostics.Process
+          $process.StartInfo.FileName = $docker.Source
+          $process.StartInfo.Arguments = "login ghcr.io -u $env:GH_USER --password-stdin"
+          $process.StartInfo.UseShellExecute = $false
+          $process.StartInfo.RedirectStandardInput = $true
+          $process.StartInfo.RedirectStandardOutput = $true
+          $process.StartInfo.RedirectStandardError = $true
+          $process.Start()
+          $process.StandardInput.WriteLine($env:GH_TOKEN)
+          $process.StandardInput.Close()
+          $process.WaitForExit()
+          if ($process.ExitCode -ne 0) {
+            throw "GHCR login failed"
+          }
+          Write-Host "GHCR login successful"
+
       - name: Deploy exact published image
         shell: powershell
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/containerpulse@${{ needs.build.outputs.digest }}
-          GH_USER: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $GH_TOKEN | docker login ghcr.io -u $GH_USER --password-stdin
-          if ($LASTEXITCODE -ne 0) { throw "GHCR login failed" }
-
           $stateDir = "$env:USERPROFILE\ContainerPulseDeployment"
           New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
           $stateFile = Join-Path $stateDir "previous-image.txt"
 
           $old = docker inspect --format '{{.Config.Image}}' containerpulse 2>$null
-          if ($LASTEXITCODE -eq 0 -and $old) {
+
+          if ($LASTEXITCODE -eq 0 -and $old -and $old.StartsWith("ghcr.io/")) {
             Set-Content -Path $stateFile -Value $old
           }
 
@@ -67,11 +89,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Image pull failed" }
 
           docker rm -f containerpulse 2>$null
+
           docker run -d --name containerpulse --restart unless-stopped -p 3000:3000 $env:IMAGE
           if ($LASTEXITCODE -ne 0) { throw "Container start failed" }
 
           Start-Sleep -Seconds 5
+
           $health = Invoke-RestMethod http://localhost:3000/health
-          if ($health.status -ne "healthy") { throw "Health check failed" }
+
+          if ($health.status -ne "healthy") {
+            throw "Deployment health check failed"
+          }
 
           Write-Host "Deployment successful: $env:IMAGE"

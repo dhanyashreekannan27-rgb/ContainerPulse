@@ -9,29 +9,49 @@ permissions:
 
 jobs:
   rollback:
+    name: Restore Previous Deployment
     runs-on: [self-hosted, Windows, X64]
 
     steps:
-      - name: Login to GHCR
+      - name: Login to GitHub Container Registry
         shell: powershell
         env:
           GH_USER: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $GH_TOKEN | docker login ghcr.io -u $GH_USER --password-stdin
-          if ($LASTEXITCODE -ne 0) { throw "Login failed" }
+          $docker = Get-Command docker.exe
+          $process = New-Object System.Diagnostics.Process
+          $process.StartInfo.FileName = $docker.Source
+          $process.StartInfo.Arguments = "login ghcr.io -u $env:GH_USER --password-stdin"
+          $process.StartInfo.UseShellExecute = $false
+          $process.StartInfo.RedirectStandardInput = $true
+          $process.StartInfo.RedirectStandardOutput = $true
+          $process.StartInfo.RedirectStandardError = $true
+          $process.Start()
+          $process.StandardInput.WriteLine($env:GH_TOKEN)
+          $process.StandardInput.Close()
+          $process.WaitForExit()
+          if ($process.ExitCode -ne 0) {
+            throw "GHCR login failed"
+          }
 
-      - name: Restore previous image
+      - name: Restore previous Docker image
         shell: powershell
         run: |
           $stateFile = "$env:USERPROFILE\ContainerPulseDeployment\previous-image.txt"
 
-          if (!(Test-Path $stateFile)) { throw "No previous deployment available" }
+          if (!(Test-Path $stateFile)) {
+            throw "No previous deployment available"
+          }
 
           $previous = (Get-Content $stateFile -Raw).Trim()
 
+          if (!$previous.StartsWith("ghcr.io/")) {
+            throw "Invalid previous image reference"
+          }
+
           docker pull $previous
-          if ($LASTEXITCODE -ne 0) { throw "Pull failed" }
+          if ($LASTEXITCODE -ne 0) { throw "Image pull failed" }
 
           docker rm -f containerpulse 2>$null
 
@@ -41,6 +61,9 @@ jobs:
           Start-Sleep -Seconds 5
 
           $health = Invoke-RestMethod http://localhost:3000/health
-          if ($health.status -ne "healthy") { throw "Health check failed" }
 
-          Write-Host "Rollback successful"
+          if ($health.status -ne "healthy") {
+            throw "Rollback health check failed"
+          }
+
+          Write-Host "Rollback successful: $previous"
