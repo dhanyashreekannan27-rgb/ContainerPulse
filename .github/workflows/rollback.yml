@@ -1,0 +1,46 @@
+
+name: ContainerPulse Rollback
+
+on:
+  workflow_dispatch:
+
+permissions:
+  packages: read
+
+jobs:
+  rollback:
+    runs-on: [self-hosted, Windows, X64]
+
+    steps:
+      - name: Login to GHCR
+        shell: powershell
+        env:
+          GH_USER: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $GH_TOKEN | docker login ghcr.io -u $GH_USER --password-stdin
+          if ($LASTEXITCODE -ne 0) { throw "Login failed" }
+
+      - name: Restore previous image
+        shell: powershell
+        run: |
+          $stateFile = "$env:USERPROFILE\ContainerPulseDeployment\previous-image.txt"
+
+          if (!(Test-Path $stateFile)) { throw "No previous deployment available" }
+
+          $previous = (Get-Content $stateFile -Raw).Trim()
+
+          docker pull $previous
+          if ($LASTEXITCODE -ne 0) { throw "Pull failed" }
+
+          docker rm -f containerpulse 2>$null
+
+          docker run -d --name containerpulse --restart unless-stopped -p 3000:3000 $previous
+          if ($LASTEXITCODE -ne 0) { throw "Rollback failed" }
+
+          Start-Sleep -Seconds 5
+
+          $health = Invoke-RestMethod http://localhost:3000/health
+          if ($health.status -ne "healthy") { throw "Health check failed" }
+
+          Write-Host "Rollback successful"
