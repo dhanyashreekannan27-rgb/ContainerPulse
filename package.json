@@ -4,7 +4,7 @@
   "description": "A lightweight DevOps monitoring dashboard packaged\r and deployed inside a single Docker container.",
   "main": "server.js",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/",
     "start": "node server.js",
     "lint": "eslint ."
   },

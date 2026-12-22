@@ -1,10 +1,16 @@
-
 import js from "@eslint/js";
 
 export default [
+  {
+    ignores: [
+      "node_modules/**",
+      "actions-runner/**",
+      "coverage/**"
+    ]
+  },
   js.configs.recommended,
   {
-    files: ["**/*.js"],
+    files: ["server.js", "test/**/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "commonjs",
@@ -15,8 +21,11 @@ export default [
         __dirname: "readonly",
         console: "readonly",
         fetch: "readonly",
-        setTimeout: "readonly"
+        setTimeout: "readonly",
+        Date: "readonly",
+        JSON: "readonly"
       }
     }
   }
 ];
+
