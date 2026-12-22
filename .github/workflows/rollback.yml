@@ -1,62 +1,48 @@
-
 name: ContainerPulse Rollback
 
 on:
   workflow_dispatch:
 
 permissions:
+  contents: read
   packages: read
 
 jobs:
   rollback:
-    name: Restore Previous Deployment
+    name: Rollback to Previous Version
     runs-on: [self-hosted, Windows, X64]
 
     steps:
-      - name: Login to GitHub Container Registry
-        shell: powershell
-        env:
-          GH_USER: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $docker = Get-Command docker.exe
-          $process = New-Object System.Diagnostics.Process
-          $process.StartInfo.FileName = $docker.Source
-          $process.StartInfo.Arguments = "login ghcr.io -u $env:GH_USER --password-stdin"
-          $process.StartInfo.UseShellExecute = $false
-          $process.StartInfo.RedirectStandardInput = $true
-          $process.StartInfo.RedirectStandardOutput = $true
-          $process.StartInfo.RedirectStandardError = $true
-          $process.Start()
-          $process.StandardInput.WriteLine($env:GH_TOKEN)
-          $process.StandardInput.Close()
-          $process.WaitForExit()
-          if ($process.ExitCode -ne 0) {
-            throw "GHCR login failed"
-          }
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
 
-      - name: Restore previous Docker image
+      - name: Rollback Deployment
         shell: powershell
         run: |
-          $stateFile = "$env:USERPROFILE\ContainerPulseDeployment\previous-image.txt"
+          $stateDir = "$env:USERPROFILE\ContainerPulseDeployment"
+          $stateFile = Join-Path $stateDir "previous-image.txt"
 
           if (!(Test-Path $stateFile)) {
-            throw "No previous deployment available"
+            throw "Previous image not found. Deploy a second version first."
           }
 
-          $previous = (Get-Content $stateFile -Raw).Trim()
+          $IMAGE = (Get-Content $stateFile -Raw).Trim()
 
-          if (!$previous.StartsWith("ghcr.io/")) {
-            throw "Invalid previous image reference"
+          if (!$IMAGE) {
+            throw "Previous image file is empty."
           }
 
-          docker pull $previous
+          docker pull $IMAGE
           if ($LASTEXITCODE -ne 0) { throw "Image pull failed" }
 
           docker rm -f containerpulse 2>$null
 
-          docker run -d --name containerpulse --restart unless-stopped -p 3000:3000 $previous
-          if ($LASTEXITCODE -ne 0) { throw "Rollback failed" }
+          docker run -d --name containerpulse --restart unless-stopped -p 3000:3000 $IMAGE
+          if ($LASTEXITCODE -ne 0) { throw "Container start failed" }
 
           Start-Sleep -Seconds 5
 
@@ -66,4 +52,4 @@ jobs:
             throw "Rollback health check failed"
           }
 
-          Write-Host "Rollback successful: $previous"
+          Write-Host "Rollback successful: $IMAGE"
