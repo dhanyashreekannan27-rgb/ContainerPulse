@@ -1,5 +1,5 @@
 
-name: ContainerPulse Deployment
+name: ContainerPulse Staging and Production Pipeline
 
 on:
   push:
@@ -41,10 +41,11 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/containerpulse:${{ github.sha }}
 
-  deploy:
-    name: Deploy on Windows Laptop
+  staging:
+    name: Deploy to Staging
     needs: build
     runs-on: [self-hosted, Windows, X64]
+    environment: staging
 
     steps:
       - name: Login to GHCR
@@ -54,7 +55,44 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GHCR_PAT }}
 
-      - name: Deploy exact published image
+      - name: Deploy Staging Container
+        shell: powershell
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/containerpulse@${{ needs.build.outputs.digest }}
+        run: |
+          docker pull $env:IMAGE
+          if ($LASTEXITCODE -ne 0) { throw "Staging image pull failed" }
+
+          docker rm -f containerpulse-staging 2>$null
+
+          docker run -d --name containerpulse-staging --restart unless-stopped -p 3001:3000 -e APP_NAME=ContainerPulse -e APP_ENV=Staging -e PORT=3000 $env:IMAGE
+          if ($LASTEXITCODE -ne 0) { throw "Staging container start failed" }
+
+          Start-Sleep -Seconds 5
+
+          $health = Invoke-RestMethod http://localhost:3001/health
+
+          if ($health.status -ne "healthy") {
+            throw "Staging health check failed"
+          }
+
+          Write-Host "Staging deployment and health check successful"
+
+  production:
+    name: Promote to Production
+    needs: [build, staging]
+    runs-on: [self-hosted, Windows, X64]
+    environment: production
+
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
+
+      - name: Deploy Approved Image to Production
         shell: powershell
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/containerpulse@${{ needs.build.outputs.digest }}
@@ -70,19 +108,19 @@ jobs:
           }
 
           docker pull $env:IMAGE
-          if ($LASTEXITCODE -ne 0) { throw "Image pull failed" }
+          if ($LASTEXITCODE -ne 0) { throw "Production image pull failed" }
 
           docker rm -f containerpulse 2>$null
 
-          docker run -d --name containerpulse --restart unless-stopped -p 3000:3000 $env:IMAGE
-          if ($LASTEXITCODE -ne 0) { throw "Container start failed" }
+          docker run -d --name containerpulse --restart unless-stopped -p 3000:3000 -e APP_NAME=ContainerPulse -e APP_ENV=Production -e PORT=3000 $env:IMAGE
+          if ($LASTEXITCODE -ne 0) { throw "Production container start failed" }
 
           Start-Sleep -Seconds 5
 
           $health = Invoke-RestMethod http://localhost:3000/health
 
           if ($health.status -ne "healthy") {
-            throw "Deployment health check failed"
+            throw "Production health check failed"
           }
 
-          Write-Host "Deployment successful: $env:IMAGE"
+          Write-Host "Production deployment successful: $env:IMAGE"
